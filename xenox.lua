@@ -4,6 +4,7 @@ print("XENOX HUB chargé !")
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -11,13 +12,23 @@ local playerGui = player:WaitForChild("PlayerGui")
 local flying = false
 local noclipping = false
 local infiniteJump = false
+local antiAfk = false
 local flySpeed = 50
 local currentWalkSpeed = 50
 local espEnabled = false
 local espDistance = 300
+local antiRagdoll = false
+
+local origBrightness = Lighting.Brightness
+local origAmbient = Lighting.Ambient
+local origOutdoorAmbient = Lighting.OutdoorAmbient
+local origClockTime = Lighting.ClockTime
+local origFogEnd = Lighting.FogEnd
 
 local bg, bv = nil, nil
 local noclipConn = nil
+local antiAfkConn = nil
+local antiRagdollConn = nil
 local highlights = {}
 local char, root, humanoid
 
@@ -43,7 +54,6 @@ titleSplash.Size = UDim2.new(0.85, 0, 0.14, 0)
 titleSplash.Position = UDim2.new(0.075, 0, 0.42, 0)
 titleSplash.BackgroundTransparency = 1
 titleSplash.Text = "XENOX HUB"
-titleSplash.TextColor3 = Color3.fromRGB(255, 0, 255)
 titleSplash.Font = Enum.Font.GothamBlack
 titleSplash.TextScaled = true
 titleSplash.TextStrokeTransparency = 0.2
@@ -84,9 +94,14 @@ sg.Parent = playerGui
 local uiHue = 0
 local hideBtn
 
+local rainbowList = {}
+local function addRainbow(el, offset, prop)
+	table.insert(rainbowList, {el=el, off=offset or 0, prop=prop or "BackgroundColor3"})
+end
+
 local mainFrame = Instance.new("Frame")
-mainFrame.Size = UDim2.new(0, 220, 0, 330)
-mainFrame.Position = UDim2.new(0, 80, 0, 120)
+mainFrame.Size = UDim2.new(0, 280, 0, 300)
+mainFrame.Position = UDim2.new(0, 80, 0, 100)
 mainFrame.BackgroundColor3 = Color3.fromRGB(11, 13, 20)
 mainFrame.BorderSizePixel = 0
 mainFrame.ClipsDescendants = true
@@ -96,20 +111,21 @@ Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 14)
 local mainStroke = Instance.new("UIStroke", mainFrame)
 mainStroke.Thickness = 1.5
 mainStroke.Transparency = 0.3
+addRainbow(mainStroke, 0, "Color")
 
 local titleBar = Instance.new("Frame")
-titleBar.Size = UDim2.new(1, 0, 0, 38)
-titleBar.BackgroundColor3 = Color3.fromRGB(0, 175, 135)
+titleBar.Size = UDim2.new(1, 0, 0, 34)
 titleBar.BorderSizePixel = 0
 titleBar.Parent = mainFrame
 Instance.new("UICorner", titleBar).CornerRadius = UDim.new(0, 14)
+addRainbow(titleBar, 0, "BackgroundColor3")
 
 local titleBarCover = Instance.new("Frame")
 titleBarCover.Size = UDim2.new(1, 0, 0, 14)
 titleBarCover.Position = UDim2.new(0, 0, 1, -14)
-titleBarCover.BackgroundColor3 = titleBar.BackgroundColor3
 titleBarCover.BorderSizePixel = 0
 titleBarCover.Parent = titleBar
+addRainbow(titleBarCover, 0, "BackgroundColor3")
 
 local titleLabel = Instance.new("TextLabel")
 titleLabel.Size = UDim2.new(1, 0, 1, 0)
@@ -117,26 +133,29 @@ titleLabel.BackgroundTransparency = 1
 titleLabel.Text = "✦  XENOX HUB"
 titleLabel.TextColor3 = Color3.new(1, 1, 1)
 titleLabel.Font = Enum.Font.GothamBlack
-titleLabel.TextSize = 15
+titleLabel.TextSize = 14
 titleLabel.Parent = titleBar
 
 RunService.Heartbeat:Connect(function()
 	uiHue = (uiHue + 0.004) % 1
-	local cDark = Color3.fromHSV(uiHue, 0.8, 0.65)
-	mainStroke.Color = Color3.fromHSV(uiHue, 0.75, 1)
-	titleBar.BackgroundColor3 = cDark
-	titleBarCover.BackgroundColor3 = cDark
-	if hideBtn then hideBtn.BackgroundColor3 = cDark end
+	for _, r in ipairs(rainbowList) do
+		local h = (uiHue + r.off) % 1
+		pcall(function()
+			r.el[r.prop] = Color3.fromHSV(h, 0.8, 0.75)
+		end)
+	end
+	if hideBtn then
+		hideBtn.BackgroundColor3 = Color3.fromHSV(uiHue, 0.8, 0.65)
+	end
 end)
 
--- Drag
 local dragging, dragStartPos, frameStartPos = false, nil, nil
 titleBar.InputBegan:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.MouseButton1
 		or input.UserInputType == Enum.UserInputType.Touch then
 		dragging = true
 		dragStartPos = input.Position
-		frameStartPos = Vector2.new(mainFrame.Position.X.Offset, mainFrame.Position.Y.Offset)
+		frameStartPos = Vector2.new(mainFrame.AbsolutePosition.X, mainFrame.AbsolutePosition.Y)
 	end
 end)
 titleBar.InputEnded:Connect(function(input)
@@ -156,85 +175,144 @@ UserInputService.InputChanged:Connect(function(input)
 	mainFrame.Position = UDim2.new(0, newX, 0, newY)
 end)
 
--- Scroll
-local scrollFrame = Instance.new("ScrollingFrame")
-scrollFrame.Size = UDim2.new(1, 0, 1, -40)
-scrollFrame.Position = UDim2.new(0, 0, 0, 40)
-scrollFrame.BackgroundTransparency = 1
-scrollFrame.BorderSizePixel = 0
-scrollFrame.ScrollBarThickness = 3
-scrollFrame.ScrollBarImageColor3 = Color3.fromRGB(0, 220, 170)
-scrollFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
-scrollFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
-scrollFrame.ElasticBehavior = Enum.ElasticBehavior.Always
-scrollFrame.Parent = mainFrame
+local tabCol = Instance.new("Frame")
+tabCol.Size = UDim2.new(0, 72, 1, -36)
+tabCol.Position = UDim2.new(0, 0, 0, 36)
+tabCol.BackgroundColor3 = Color3.fromRGB(8, 10, 16)
+tabCol.BorderSizePixel = 0
+tabCol.Parent = mainFrame
 
-local content = Instance.new("Frame")
-content.Size = UDim2.new(1, 0, 0, 0)
-content.AutomaticSize = Enum.AutomaticSize.Y
-content.BackgroundTransparency = 1
-content.Parent = scrollFrame
+local tabLayout = Instance.new("UIListLayout", tabCol)
+tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
+tabLayout.Padding = UDim.new(0, 4)
 
-local layout = Instance.new("UIListLayout", content)
-layout.SortOrder = Enum.SortOrder.LayoutOrder
-layout.Padding = UDim.new(0, 5)
+local tabPad = Instance.new("UIPadding", tabCol)
+tabPad.PaddingTop = UDim.new(0, 6)
+tabPad.PaddingLeft = UDim.new(0, 5)
+tabPad.PaddingRight = UDim.new(0, 5)
 
-local uiPad = Instance.new("UIPadding", content)
-uiPad.PaddingLeft = UDim.new(0, 8)
-uiPad.PaddingRight = UDim.new(0, 8)
-uiPad.PaddingTop = UDim.new(0, 6)
-uiPad.PaddingBottom = UDim.new(0, 10)
+local contentArea = Instance.new("Frame")
+contentArea.Size = UDim2.new(1, -74, 1, -36)
+contentArea.Position = UDim2.new(0, 74, 0, 36)
+contentArea.BackgroundTransparency = 1
+contentArea.Parent = mainFrame
 
--- ==================== UTILITAIRES ====================
-local sectionLabels = {}
-local sHue = 0
-RunService.Heartbeat:Connect(function()
-	sHue = (sHue + 0.005) % 1
-	for _, lbl in ipairs(sectionLabels) do
-		lbl.TextColor3 = Color3.fromHSV(sHue, 0.75, 1)
-	end
-end)
+local sep = Instance.new("Frame")
+sep.Size = UDim2.new(0, 1, 1, -36)
+sep.Position = UDim2.new(0, 72, 0, 36)
+sep.BackgroundColor3 = Color3.fromRGB(30, 36, 50)
+sep.BorderSizePixel = 0
+sep.Parent = mainFrame
 
-local function makeSection(text, order)
-	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(1, 0, 0, 16)
-	lbl.BackgroundTransparency = 1
-	lbl.Text = "── " .. text
-	lbl.Font = Enum.Font.GothamBold
-	lbl.TextSize = 10
-	lbl.TextXAlignment = Enum.TextXAlignment.Left
-	lbl.LayoutOrder = order
-	lbl.Parent = content
-	table.insert(sectionLabels, lbl)
+local tabs = {}
+local tabButtons = {}
+
+local function makeScrollContent(parent)
+	local sf = Instance.new("ScrollingFrame")
+	sf.Size = UDim2.new(1, 0, 1, 0)
+	sf.BackgroundTransparency = 1
+	sf.BorderSizePixel = 0
+	sf.ScrollBarThickness = 3
+	sf.CanvasSize = UDim2.new(0, 0, 0, 0)
+	sf.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	sf.ElasticBehavior = Enum.ElasticBehavior.Always
+	sf.Visible = false
+	sf.Parent = parent
+	addRainbow(sf, 0.1, "ScrollBarImageColor3")
+
+	local f = Instance.new("Frame")
+	f.Size = UDim2.new(1, 0, 0, 0)
+	f.AutomaticSize = Enum.AutomaticSize.Y
+	f.BackgroundTransparency = 1
+	f.Parent = sf
+
+	local l = Instance.new("UIListLayout", f)
+	l.SortOrder = Enum.SortOrder.LayoutOrder
+	l.Padding = UDim.new(0, 4)
+
+	local p = Instance.new("UIPadding", f)
+	p.PaddingLeft = UDim.new(0, 5)
+	p.PaddingRight = UDim.new(0, 5)
+	p.PaddingTop = UDim.new(0, 5)
+	p.PaddingBottom = UDim.new(0, 6)
+
+	return sf, f
 end
 
-local function makeToggle(labelText, order, onToggle)
+local function selectTab(name)
+	for n, data in pairs(tabs) do
+		data.scroll.Visible = (n == name)
+		local btn = tabButtons[n]
+		if n == name then
+			btn.TextColor3 = Color3.new(1, 1, 1)
+			btn.BackgroundTransparency = 0
+		else
+			btn.TextColor3 = Color3.fromRGB(130, 140, 160)
+			btn.BackgroundTransparency = 0.7
+		end
+	end
+end
+
+local tabHueOffset = 0
+local function addTab(name, icon, order)
+	local scroll, content = makeScrollContent(contentArea)
+	tabs[name] = {scroll = scroll, content = content}
+
 	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1, 0, 0, 36)
+	btn.Size = UDim2.new(1, 0, 0, 50)
+	btn.BackgroundColor3 = Color3.fromRGB(15, 18, 28)
+	btn.BorderSizePixel = 0
+	btn.Text = icon .. "\n" .. name
+	btn.TextColor3 = Color3.fromRGB(130, 140, 160)
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 8
+	btn.LayoutOrder = order
+	btn.Parent = tabCol
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+	addRainbow(btn, tabHueOffset, "BackgroundColor3")
+	tabHueOffset = tabHueOffset + 0.15
+
+	tabButtons[name] = btn
+	btn.MouseButton1Click:Connect(function() selectTab(name) end)
+
+	return content
+end
+
+local mainContent = addTab("Main",   "🏠", 1)
+local volContent  = addTab("Vol",    "🚀", 2)
+local espContent  = addTab("ESP",    "👁",  3)
+local miscContent = addTab("Divers", "⚙️", 4)
+
+local elemHueOffset = 0
+
+local function makeToggle(labelText, order, parent, onToggle)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, 0, 0, 34)
 	btn.BackgroundColor3 = Color3.fromRGB(18, 22, 32)
 	btn.BorderSizePixel = 0
 	btn.Text = ""
 	btn.LayoutOrder = order
-	btn.Parent = content
-	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 9)
+	btn.Parent = parent
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
 
 	local stroke = Instance.new("UIStroke", btn)
 	stroke.Thickness = 1
-	stroke.Color = Color3.fromRGB(38, 44, 58)
+	addRainbow(stroke, elemHueOffset, "Color")
+	elemHueOffset = (elemHueOffset + 0.07) % 1
 
 	local lbl = Instance.new("TextLabel", btn)
-	lbl.Size = UDim2.new(1, -52, 1, 0)
-	lbl.Position = UDim2.new(0, 11, 0, 0)
+	lbl.Size = UDim2.new(1, -50, 1, 0)
+	lbl.Position = UDim2.new(0, 9, 0, 0)
 	lbl.BackgroundTransparency = 1
 	lbl.Text = labelText
 	lbl.TextColor3 = Color3.fromRGB(210, 218, 228)
 	lbl.Font = Enum.Font.GothamBold
-	lbl.TextSize = 12
+	lbl.TextSize = 11
 	lbl.TextXAlignment = Enum.TextXAlignment.Left
 
 	local pill = Instance.new("Frame", btn)
-	pill.Size = UDim2.new(0, 38, 0, 18)
-	pill.Position = UDim2.new(1, -44, 0.5, -9)
+	pill.Size = UDim2.new(0, 34, 0, 16)
+	pill.Position = UDim2.new(1, -40, 0.5, -8)
 	pill.BackgroundColor3 = Color3.fromRGB(190, 50, 50)
 	pill.BorderSizePixel = 0
 	Instance.new("UICorner", pill).CornerRadius = UDim.new(1, 0)
@@ -245,44 +323,46 @@ local function makeToggle(labelText, order, onToggle)
 	pillText.Text = "OFF"
 	pillText.TextColor3 = Color3.new(1, 1, 1)
 	pillText.Font = Enum.Font.GothamBold
-	pillText.TextSize = 9
+	pillText.TextSize = 8
 
 	local state = false
 	btn.MouseButton1Click:Connect(function()
 		state = not state
 		pill.BackgroundColor3 = state and Color3.fromRGB(0, 185, 115) or Color3.fromRGB(190, 50, 50)
 		pillText.Text = state and "ON" or "OFF"
-		stroke.Color = state and Color3.fromRGB(0, 175, 120) or Color3.fromRGB(38, 44, 58)
+		stroke.Transparency = state and 0 or 0.3
 		onToggle(state)
 	end)
 end
 
-local function makeSlider(labelText, order, minVal, maxVal, defaultVal, color, onUpdate)
+local function makeSlider(labelText, order, parent, minVal, maxVal, defaultVal, onUpdate)
 	local block = Instance.new("Frame")
-	block.Size = UDim2.new(1, 0, 0, 50)
+	block.Size = UDim2.new(1, 0, 0, 46)
 	block.BackgroundColor3 = Color3.fromRGB(18, 22, 32)
 	block.BorderSizePixel = 0
 	block.LayoutOrder = order
-	block.Parent = content
-	Instance.new("UICorner", block).CornerRadius = UDim.new(0, 9)
+	block.Parent = parent
+	Instance.new("UICorner", block).CornerRadius = UDim.new(0, 8)
+
 	local stroke = Instance.new("UIStroke", block)
 	stroke.Thickness = 1
-	stroke.Color = Color3.fromRGB(38, 44, 58)
+	addRainbow(stroke, elemHueOffset, "Color")
+	elemHueOffset = (elemHueOffset + 0.07) % 1
 
 	local lbl = Instance.new("TextLabel", block)
-	lbl.Size = UDim2.new(1, -10, 0, 22)
-	lbl.Position = UDim2.new(0, 11, 0, 4)
+	lbl.Size = UDim2.new(1, -10, 0, 20)
+	lbl.Position = UDim2.new(0, 9, 0, 3)
 	lbl.BackgroundTransparency = 1
 	lbl.Text = labelText .. "  " .. defaultVal
 	lbl.TextColor3 = Color3.fromRGB(210, 218, 228)
 	lbl.Font = Enum.Font.GothamBold
-	lbl.TextSize = 11
+	lbl.TextSize = 10
 	lbl.TextXAlignment = Enum.TextXAlignment.Left
 
 	local track = Instance.new("Frame", block)
-	track.Size = UDim2.new(1, -22, 0, 5)
-	track.Position = UDim2.new(0, 11, 0, 32)
-	track.BackgroundColor3 = Color3.fromRGB(32, 38, 52)
+	track.Size = UDim2.new(1, -18, 0, 5)
+	track.Position = UDim2.new(0, 9, 0, 30)
+	track.BackgroundColor3 = Color3.fromRGB(35, 40, 55)
 	track.BorderSizePixel = 0
 	Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
 
@@ -290,13 +370,13 @@ local function makeSlider(labelText, order, minVal, maxVal, defaultVal, color, o
 
 	local fill = Instance.new("Frame", track)
 	fill.Size = UDim2.new(defaultPercent, 0, 1, 0)
-	fill.BackgroundColor3 = color
 	fill.BorderSizePixel = 0
 	Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+	addRainbow(fill, elemHueOffset, "BackgroundColor3")
 
 	local knob = Instance.new("Frame", track)
-	knob.Size = UDim2.new(0, 14, 0, 14)
-	knob.Position = UDim2.new(defaultPercent, -7, 0.5, -7)
+	knob.Size = UDim2.new(0, 13, 0, 13)
+	knob.Position = UDim2.new(defaultPercent, -6, 0.5, -6)
 	knob.BackgroundColor3 = Color3.new(1, 1, 1)
 	knob.BorderSizePixel = 0
 	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
@@ -314,41 +394,109 @@ local function makeSlider(labelText, order, minVal, maxVal, defaultVal, color, o
 		local val = math.floor(minVal + (maxVal - minVal) * rel)
 		lbl.Text = labelText .. "  " .. val
 		fill.Size = UDim2.new(rel, 0, 1, 0)
-		knob.Position = UDim2.new(rel, -7, 0.5, -7)
+		knob.Position = UDim2.new(rel, -6, 0.5, -6)
 		onUpdate(val)
 	end)
 	UserInputService.InputEnded:Connect(function() draggingSlider = false end)
 end
 
--- ==================== CONTENU ====================
+-- ==================== MAIN ====================
+makeToggle("Saut Infini", 1, mainContent, function(state)
+	infiniteJump = state
+end)
 
-makeSection("MOUVEMENT", 1)
-
-makeSlider("Vitesse Marche", 2, 16, 200, 50, Color3.fromRGB(0, 200, 255), function(val)
+makeSlider("Vitesse Marche", 2, mainContent, 16, 200, 50, function(val)
 	currentWalkSpeed = val
 	if humanoid then humanoid.WalkSpeed = val end
 end)
 
-makeToggle("Saut Infini", 3, function(state)
-	infiniteJump = state
-end)
+local animIds = {
+	{name = "Normal", id = ""},
+	{name = "Glide",  id = "rbxassetid://616010382"},
+	{name = "Ninja",  id = "rbxassetid://616066032"},
+	{name = "Zombie", id = "rbxassetid://616163682"},
+	{name = "Robot",  id = "rbxassetid://616091342"},
+}
 
-makeSection("VOL", 4)
+local animLabel = Instance.new("TextLabel")
+animLabel.Size = UDim2.new(1, 0, 0, 16)
+animLabel.BackgroundTransparency = 1
+animLabel.Text = "Animation de marche"
+animLabel.TextColor3 = Color3.fromRGB(210, 218, 228)
+animLabel.Font = Enum.Font.GothamBold
+animLabel.TextSize = 10
+animLabel.TextXAlignment = Enum.TextXAlignment.Left
+animLabel.LayoutOrder = 3
+animLabel.Parent = mainContent
 
-makeToggle("Voler", 5, function(state)
+local animGrid = Instance.new("Frame")
+animGrid.Size = UDim2.new(1, 0, 0, 70)
+animGrid.BackgroundColor3 = Color3.fromRGB(18, 22, 32)
+animGrid.BorderSizePixel = 0
+animGrid.LayoutOrder = 4
+animGrid.Parent = mainContent
+Instance.new("UICorner", animGrid).CornerRadius = UDim.new(0, 8)
+local agStroke = Instance.new("UIStroke", animGrid)
+agStroke.Thickness = 1
+addRainbow(agStroke, 0.2, "Color")
+
+local agLayout = Instance.new("UIGridLayout", animGrid)
+agLayout.CellSize = UDim2.new(0, 54, 0, 24)
+agLayout.CellPadding = UDim2.new(0, 4, 0, 4)
+local agPad = Instance.new("UIPadding", animGrid)
+agPad.PaddingLeft = UDim.new(0, 6)
+agPad.PaddingTop = UDim.new(0, 6)
+
+local currentAnimTrack = nil
+
+local function applyWalkAnim(id)
+	if not humanoid then return end
+	if currentAnimTrack then
+		pcall(function() currentAnimTrack:Stop() end)
+		currentAnimTrack = nil
+	end
+	if id == "" then
+		local animateScript = char:FindFirstChild("Animate")
+		if animateScript then animateScript.Disabled = false end
+		return
+	end
+	local animateScript = char:FindFirstChild("Animate")
+	if animateScript then animateScript.Disabled = true end
+	local anim = Instance.new("Animation")
+	anim.AnimationId = id
+	currentAnimTrack = humanoid.Animator:LoadAnimation(anim)
+	currentAnimTrack.Looped = true
+	currentAnimTrack:Play()
+end
+
+for _, animData in ipairs(animIds) do
+	local btn = Instance.new("TextButton")
+	btn.BackgroundColor3 = Color3.fromRGB(28, 33, 46)
+	btn.BorderSizePixel = 0
+	btn.Text = animData.name
+	btn.TextColor3 = Color3.fromRGB(210, 218, 228)
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 9
+	btn.Parent = animGrid
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
+	btn.MouseButton1Click:Connect(function()
+		applyWalkAnim(animData.id)
+	end)
+end
+
+-- ==================== VOL ====================
+makeToggle("Voler", 1, volContent, function(state)
 	flying = state
 	if flying then
 		if not root then return end
 		humanoid.WalkSpeed = 0
 		humanoid.JumpPower = 0
-
 		bg = Instance.new("BodyGyro")
 		bg.MaxTorque = Vector3.new(4e5, 4e5, 4e5)
 		bg.P = 9e4
 		bg.D = 1e3
 		bg.CFrame = root.CFrame
 		bg.Parent = root
-
 		bv = Instance.new("BodyVelocity")
 		bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
 		bv.Velocity = Vector3.new(0, 0, 0)
@@ -361,13 +509,25 @@ makeToggle("Voler", 5, function(state)
 	end
 end)
 
-makeSlider("Vitesse Vol", 6, 10, 200, 50, Color3.fromRGB(0, 180, 255), function(val)
+makeSlider("Vitesse Vol", 2, volContent, 10, 200, 50, function(val)
 	flySpeed = val
 end)
 
-makeSection("DIVERS", 7)
+-- ==================== ESP ====================
+makeToggle("Aura ESP", 1, espContent, function(state)
+	espEnabled = state
+	if not espEnabled then
+		for _, h in pairs(highlights) do h:Destroy() end
+		highlights = {}
+	end
+end)
 
-makeToggle("Noclip", 8, function(state)
+makeSlider("Distance ESP", 2, espContent, 50, 1000, 300, function(val)
+	espDistance = val
+end)
+
+-- ==================== DIVERS ====================
+makeToggle("Noclip", 1, miscContent, function(state)
 	noclipping = state
 	if noclipping then
 		noclipConn = RunService.Stepped:Connect(function()
@@ -382,46 +542,231 @@ makeToggle("Noclip", 8, function(state)
 	end
 end)
 
-makeSection("ESP", 9)
-
-makeToggle("Aura ESP", 10, function(state)
-	espEnabled = state
-	if not espEnabled then
-		for _, h in pairs(highlights) do h:Destroy() end
-		highlights = {}
+makeToggle("Anti-AFK", 2, miscContent, function(state)
+	antiAfk = state
+	if antiAfk then
+		local VirtualUser = game:GetService("VirtualUser")
+		antiAfkConn = player.Idled:Connect(function()
+			VirtualUser:Button2Down(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
+			wait(1)
+			VirtualUser:Button2Up(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
+		end)
+	else
+		if antiAfkConn then antiAfkConn:Disconnect() antiAfkConn = nil end
 	end
 end)
 
-makeSlider("Distance ESP", 11, 50, 1000, 300, Color3.fromRGB(255, 80, 80), function(val)
-	espDistance = val
+makeToggle("Fullbright", 3, miscContent, function(state)
+	if state then
+		Lighting.Brightness = 2
+		Lighting.Ambient = Color3.fromRGB(255, 255, 255)
+		Lighting.OutdoorAmbient = Color3.fromRGB(255, 255, 255)
+		Lighting.ClockTime = 14
+		Lighting.FogEnd = 100000
+		for _, v in ipairs(Lighting:GetChildren()) do
+			if v:IsA("BlurEffect") or v:IsA("ColorCorrectionEffect")
+				or v:IsA("SunRaysEffect") or v:IsA("DepthOfFieldEffect") then
+				v.Enabled = false
+			end
+		end
+	else
+		Lighting.Brightness = origBrightness
+		Lighting.Ambient = origAmbient
+		Lighting.OutdoorAmbient = origOutdoorAmbient
+		Lighting.ClockTime = origClockTime
+		Lighting.FogEnd = origFogEnd
+		for _, v in ipairs(Lighting:GetChildren()) do
+			if v:IsA("BlurEffect") or v:IsA("ColorCorrectionEffect")
+				or v:IsA("SunRaysEffect") or v:IsA("DepthOfFieldEffect") then
+				v.Enabled = true
+			end
+		end
+	end
 end)
 
--- ==================== FLY LOGIC — MONTER/DESCENDRE CORRIGÉ ====================
+makeToggle("Anti-Ragdoll", 4, miscContent, function(state)
+	antiRagdoll = state
+	if antiRagdoll then
+		antiRagdollConn = RunService.Stepped:Connect(function()
+			if humanoid then
+				if humanoid:GetState() == Enum.HumanoidStateType.Ragdoll
+					or humanoid:GetState() == Enum.HumanoidStateType.FallingDown then
+					humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+				end
+			end
+		end)
+	else
+		if antiRagdollConn then antiRagdollConn:Disconnect() antiRagdollConn = nil end
+	end
+end)
+
+local tpBlock = Instance.new("Frame")
+tpBlock.Size = UDim2.new(1, 0, 0, 76)
+tpBlock.BackgroundColor3 = Color3.fromRGB(18, 22, 32)
+tpBlock.BorderSizePixel = 0
+tpBlock.LayoutOrder = 5
+tpBlock.Parent = miscContent
+Instance.new("UICorner", tpBlock).CornerRadius = UDim.new(0, 8)
+local tpStroke = Instance.new("UIStroke", tpBlock)
+tpStroke.Thickness = 1
+addRainbow(tpStroke, elemHueOffset, "Color")
+
+local tpLabel = Instance.new("TextLabel", tpBlock)
+tpLabel.Size = UDim2.new(1, -10, 0, 18)
+tpLabel.Position = UDim2.new(0, 9, 0, 4)
+tpLabel.BackgroundTransparency = 1
+tpLabel.Text = "Téléportation joueur"
+tpLabel.TextColor3 = Color3.fromRGB(210, 218, 228)
+tpLabel.Font = Enum.Font.GothamBold
+tpLabel.TextSize = 10
+tpLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+local tpInput = Instance.new("TextBox", tpBlock)
+tpInput.Size = UDim2.new(0.62, 0, 0, 24)
+tpInput.Position = UDim2.new(0, 7, 0, 26)
+tpInput.BackgroundColor3 = Color3.fromRGB(28, 33, 46)
+tpInput.BorderSizePixel = 0
+tpInput.Text = ""
+tpInput.PlaceholderText = "Pseudo..."
+tpInput.TextColor3 = Color3.fromRGB(220, 225, 235)
+tpInput.PlaceholderColor3 = Color3.fromRGB(90, 100, 120)
+tpInput.Font = Enum.Font.GothamBold
+tpInput.TextSize = 10
+tpInput.ClearTextOnFocus = false
+Instance.new("UICorner", tpInput).CornerRadius = UDim.new(0, 6)
+
+local tpBtn = Instance.new("TextButton", tpBlock)
+tpBtn.Size = UDim2.new(0.33, 0, 0, 24)
+tpBtn.Position = UDim2.new(0.65, 0, 0, 26)
+tpBtn.BorderSizePixel = 0
+tpBtn.Text = "TP !"
+tpBtn.TextColor3 = Color3.new(1, 1, 1)
+tpBtn.Font = Enum.Font.GothamBold
+tpBtn.TextSize = 10
+Instance.new("UICorner", tpBtn).CornerRadius = UDim.new(0, 6)
+addRainbow(tpBtn, 0.3, "BackgroundColor3")
+
+local tpFeedback = Instance.new("TextLabel", tpBlock)
+tpFeedback.Size = UDim2.new(1, -10, 0, 14)
+tpFeedback.Position = UDim2.new(0, 9, 0, 56)
+tpFeedback.BackgroundTransparency = 1
+tpFeedback.Text = ""
+tpFeedback.TextColor3 = Color3.fromRGB(0, 220, 170)
+tpFeedback.Font = Enum.Font.GothamBold
+tpFeedback.TextSize = 9
+tpFeedback.TextXAlignment = Enum.TextXAlignment.Left
+
+tpBtn.MouseButton1Click:Connect(function()
+	local pseudo = tpInput.Text:lower()
+	if pseudo == "" then
+		tpFeedback.TextColor3 = Color3.fromRGB(255, 80, 80)
+		tpFeedback.Text = "Entre un pseudo !"
+		return
+	end
+	local target = nil
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr.Name:lower():find(pseudo) and plr ~= player then
+			target = plr
+			break
+		end
+	end
+	if target and target.Character and target.Character:FindFirstChild("HumanoidRootPart") then
+		if root then
+			root.CFrame = target.Character.HumanoidRootPart.CFrame + Vector3.new(0, 3, 0)
+			tpFeedback.TextColor3 = Color3.fromRGB(0, 220, 170)
+			tpFeedback.Text = "TP vers " .. target.Name .. " ✓"
+		end
+	else
+		tpFeedback.TextColor3 = Color3.fromRGB(255, 80, 80)
+		tpFeedback.Text = "Joueur introuvable !"
+	end
+	task.delay(2, function() tpFeedback.Text = "" end)
+end)
+
+-- ==================== PING + FPS WIDGET ====================
+local statsFrame = Instance.new("Frame")
+statsFrame.Size = UDim2.new(0, 110, 0, 50)
+statsFrame.Position = UDim2.new(1, -120, 0, 10)
+statsFrame.BackgroundColor3 = Color3.fromRGB(11, 13, 20)
+statsFrame.BackgroundTransparency = 0.3
+statsFrame.BorderSizePixel = 0
+statsFrame.ZIndex = 5
+statsFrame.Visible = false
+statsFrame.Parent = sg
+Instance.new("UICorner", statsFrame).CornerRadius = UDim.new(0, 10)
+local statsStroke = Instance.new("UIStroke", statsFrame)
+statsStroke.Thickness = 1.5
+addRainbow(statsStroke, 0.5, "Color")
+
+local fpsLabel = Instance.new("TextLabel", statsFrame)
+fpsLabel.Size = UDim2.new(1, -10, 0.5, 0)
+fpsLabel.Position = UDim2.new(0, 8, 0, 4)
+fpsLabel.BackgroundTransparency = 1
+fpsLabel.Text = "FPS : --"
+fpsLabel.TextColor3 = Color3.fromRGB(0, 220, 170)
+fpsLabel.Font = Enum.Font.GothamBold
+fpsLabel.TextSize = 15
+fpsLabel.TextXAlignment = Enum.TextXAlignment.Left
+fpsLabel.TextStrokeTransparency = 0
+fpsLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+
+local pingLabel = Instance.new("TextLabel", statsFrame)
+pingLabel.Size = UDim2.new(1, -10, 0.5, 0)
+pingLabel.Position = UDim2.new(0, 8, 0.5, 0)
+pingLabel.BackgroundTransparency = 1
+pingLabel.Text = "PING : --"
+pingLabel.TextColor3 = Color3.fromRGB(0, 220, 170)
+pingLabel.Font = Enum.Font.GothamBold
+pingLabel.TextSize = 15
+pingLabel.TextXAlignment = Enum.TextXAlignment.Left
+pingLabel.TextStrokeTransparency = 0
+pingLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+
+local frameCount = 0
+local elapsed = 0
+
+RunService.RenderStepped:Connect(function(dt)
+	if not statsFrame.Visible then return end
+	frameCount = frameCount + 1
+	elapsed = elapsed + dt
+	if elapsed >= 0.5 then
+		local fps = math.floor(frameCount / elapsed)
+		fpsLabel.Text = "FPS : " .. fps
+		fpsLabel.TextColor3 = Color3.fromRGB(0, 220, 170)
+		frameCount = 0
+		elapsed = 0
+	end
+end)
+
+RunService.Heartbeat:Connect(function()
+	if not statsFrame.Visible then return end
+	local ping = math.floor(player:GetNetworkPing() * 1000)
+	pingLabel.Text = "PING : " .. ping .. "ms"
+	pingLabel.TextColor3 = Color3.fromRGB(0, 220, 170)
+end)
+
+makeToggle("Ping + FPS", 6, miscContent, function(state)
+	statsFrame.Visible = state
+end)
+
+selectTab("Main")
+
+-- ==================== FLY LOGIC ====================
 RunService.RenderStepped:Connect(function()
 	if not flying or not bv or not bg or not root or not humanoid then return end
-
 	local cam = workspace.CurrentCamera
 	local camCF = cam.CFrame
-
 	bg.CFrame = camCF
-
 	local lookFlat = Vector3.new(camCF.LookVector.X, 0, camCF.LookVector.Z)
 	local rightFlat = Vector3.new(camCF.RightVector.X, 0, camCF.RightVector.Z)
-
 	if lookFlat.Magnitude > 0 then lookFlat = lookFlat.Unit end
 	if rightFlat.Magnitude > 0 then rightFlat = rightFlat.Unit end
-
 	local move = humanoid.MoveDirection
 	local velocity = Vector3.new(0, 0, 0)
-
 	if move.Magnitude > 0.05 then
-		local dot_forward = move:Dot(lookFlat)
-		local dot_right = move:Dot(rightFlat)
-		velocity = (lookFlat * dot_forward + rightFlat * dot_right) * flySpeed
-		-- ← Monter/descendre selon l'angle de la caméra
+		velocity = (lookFlat * move:Dot(lookFlat) + rightFlat * move:Dot(rightFlat)) * flySpeed
 		velocity = velocity + Vector3.new(0, camCF.LookVector.Y * flySpeed, 0)
 	end
-
 	bv.Velocity = velocity
 end)
 
@@ -460,14 +805,14 @@ end)
 
 -- ==================== BOUTON HIDE/SHOW ====================
 hideBtn = Instance.new("TextButton")
-hideBtn.Size = UDim2.new(0, 52, 0, 52)
+hideBtn.Size = UDim2.new(0, 46, 0, 46)
 hideBtn.Position = UDim2.new(0, 10, 0, 10)
-hideBtn.BackgroundColor3 = Color3.fromRGB(0, 175, 135)
 hideBtn.Text = "X"
 hideBtn.TextColor3 = Color3.new(1, 1, 1)
-hideBtn.TextSize = 16
+hideBtn.TextSize = 15
 hideBtn.Font = Enum.Font.GothamBlack
 hideBtn.ZIndex = 5
+hideBtn.BorderSizePixel = 0
 hideBtn.Parent = sg
 Instance.new("UICorner", hideBtn).CornerRadius = UDim.new(1, 0)
 
@@ -486,6 +831,16 @@ player.CharacterAdded:Connect(function()
 			if char then
 				for _, p in ipairs(char:GetDescendants()) do
 					if p:IsA("BasePart") then p.CanCollide = false end
+				end
+			end
+		end)
+	end
+	if antiRagdoll then
+		antiRagdollConn = RunService.Stepped:Connect(function()
+			if humanoid then
+				if humanoid:GetState() == Enum.HumanoidStateType.Ragdoll
+					or humanoid:GetState() == Enum.HumanoidStateType.FallingDown then
+					humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
 				end
 			end
 		end)
@@ -513,10 +868,10 @@ msg.Position = UDim2.new(0.175, 0, 0.04, 0)
 msg.BackgroundTransparency = 0.35
 msg.BackgroundColor3 = Color3.fromRGB(10, 14, 22)
 msg.Text = "XENOX HUB chargé ✓"
-msg.TextColor3 = Color3.fromRGB(0, 220, 170)
-msg.TextSize = 16
+msg.TextSize = 15
 msg.Font = Enum.Font.GothamBold
 msg.Parent = sg
 Instance.new("UICorner", msg).CornerRadius = UDim.new(0, 8)
+addRainbow(msg, 0, "TextColor3")
 wait(3)
 msg:Destroy()
